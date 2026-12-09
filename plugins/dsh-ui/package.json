@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-ui",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "private": true,
   "type": "module",
   "description": "方角 + 工作区字号 + 双层壁纸 + 标题栏磨砂 + 输入框主题色（输入框定位改为锚定真实输入元素）",

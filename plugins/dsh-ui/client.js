@@ -24,12 +24,14 @@ window.__ModuleLoader__.load({
     const MAX = 24
     const DEFAULT = 16
     const BOX = 26
-    // 18x18 视图框，坐标落在半像素上：显示尺寸即绘制尺寸，描边 1px 不会发虚
+    // 16x16 视图框，显示尺寸 = 绘制尺寸；每个图形单独声明 fill/stroke，
+    // 避免被全局 svg 样式填充成实心块
     const GLYPH = `
-      <svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor"
-           stroke-width="1" stroke-linecap="square" aria-hidden="true">
-        <rect x="3.5" y="3.5" width="11" height="11" />
-        <path d="M8.5 3.5v11" />
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <rect x="2.5" y="2.5" width="11" height="11" fill="none" stroke="currentColor"
+              stroke-width="1" stroke-linecap="square" />
+        <path d="M6.5 2.5v11" fill="none" stroke="currentColor"
+              stroke-width="1" stroke-linecap="square" />
       </svg>`
 
     const isDesktopApp = () => /\bElectron\//.test(window.navigator.userAgent)
@@ -93,9 +95,11 @@ html[data-dsh-desktop] #${BUTTON_ID}:hover {
   background: color-mix(in srgb, currentColor 10%, transparent);
 }
 html[data-dsh-desktop] #${BUTTON_ID} svg {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   display: block;
+  fill: none;
+  stroke: currentColor;
 }
 
 /* 5. dock 列头竖线 */
