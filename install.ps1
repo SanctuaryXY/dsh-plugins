@@ -4,7 +4,7 @@
 $ErrorActionPreference = 'Stop'
 
 $repo = Split-Path -Parent $MyInvocation.MyCommand.Path
-$homeDir = Join-Path $env:USERPROFILE '.dsh'
+$homeDir = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE '.dsh' }
 $profilesRoot = Join-Path $homeDir 'profiles'
 
 $pnpm = Join-Path $env:APPDATA 'npm\node_modules\pnpm\pnpm.exe'
