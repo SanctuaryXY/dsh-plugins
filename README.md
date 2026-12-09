@@ -9,8 +9,14 @@
 
 ## 安装（新机器）
 
-1. 克隆仓库到任意位置，例如 `D:\dsh-plugins`
-2. 在仓库根目录运行：
+1. 克隆仓库到任意位置（仓库是 private，需要先在 GitHub 上把该账号加为 collaborator，或用有权限的 SSH key）：
+
+```powershell
+git clone git@github.com:SanctuaryXY/dsh-plugins.git D:\dsh-plugins
+cd D:\dsh-plugins
+```
+
+2. 运行安装脚本：
 
 ```powershell
 pwsh -File .\install.ps1
