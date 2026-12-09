@@ -1,0 +1,24 @@
+#!/bin/sh
+# 提交前检查：落后远端 → 警告；与远端分叉 → 阻止提交。
+# 安装：git config core.hooksPath .githooks
+
+branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null) || exit 0
+[ "$branch" = "HEAD" ] && exit 0
+
+git fetch --quiet origin "$branch" 2>/dev/null || exit 0
+
+local=$(git rev-parse HEAD)
+remote=$(git rev-parse "origin/$branch" 2>/dev/null) || exit 0
+[ "$local" = "$remote" ] && exit 0
+
+if git merge-base --is-ancestor "$local" "$remote"; then
+  echo "⚠️  本地落后于 origin/$branch，建议先 git pull --ff-only 再提交" >&2
+  exit 0
+fi
+
+if git merge-base --is-ancestor "$remote" "$local"; then
+  exit 0
+fi
+
+echo "✖ 本地与 origin/$branch 已分叉，请先 pull / rebase 再提交" >&2
+exit 1

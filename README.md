@@ -54,6 +54,19 @@ git pull
 
 `/xiaoke night`、`/xiaoke 樱花`、`/xiaoke list`、`/xiaoke auto`、`/xiaoke off`、`/xiaoke 透明 20`
 
+## 两台机器协作
+
+改同一个文件容易冲突，约定：
+
+- **UI / 壁纸相关（`plugins/dsh-ui`）只在一边改**，另一边只改版本号、文档、其他插件
+- 任何一边动手前先 `git pull --ff-only`，改完立刻推
+
+仓库自带一个提交前检查（`.githooks/pre-commit`）：落后远端只警告，**与远端分叉则阻止提交**。钩子不会随克隆自动生效，每台机器装一次：
+
+```bash
+git config core.hooksPath .githooks
+```
+
 ## 授权提醒
 
 - 代码 MIT
