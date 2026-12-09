@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Xiaoke looks">
+  <rect width="128" height="128" rx="28" fill="#f2e8da"/>
+  <circle cx="89" cy="41" r="13" fill="#c8561f"/>
+  <path d="M0 98c17-13 32-8 46-2s30 7 43-4 21-8 39 5v31H0z" fill="#2b1c15" opacity=".1"/>
+  <path d="M13 85c16-10 30-6 44 0s28 6 42-4" fill="none" stroke="#2b1c15" stroke-width="4" stroke-linecap="round" opacity=".72"/>
+  <path d="M52 22l1.7 4.6 4.6 1.7-4.6 1.7-1.7 4.6-1.7-4.6-4.6-1.7 4.6-1.7z" fill="#fffbf4" opacity=".95"/>
+  <circle cx="35" cy="40" r="3.2" fill="#c8561f" opacity=".5"/>
+</svg>

@@ -1,0 +1,38 @@
+{
+  "name": "@local/xiaoke-clean",
+  "version": "1.0.3",
+  "private": true,
+  "type": "module",
+  "description": "小克主题 + 方角纯净 UI（折叠按钮、工作区字号、整窗壁纸、磨砂标题栏、主题色输入框）",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "xiaoke-host.js",
+    "client.js",
+    "lib",
+    "scenes",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-settings-general",
+        "@deepseek-ai/dsh-client-ui-theme",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  }
+}

@@ -1,0 +1,18 @@
+# Notice / 说明
+
+This package is a DeepSeek Harness port of **xiaoke-look** by bananaeat
+(https://github.com/bananaeat/xiaoke-look, MIT).
+
+本包是 bananaeat 的 **xiaoke-look**（MIT）到 DeepSeek Harness 的移植。
+DeepSeek Harness 适配：**RuoQiu（若秋）**。 / DeepSeek Harness port by **RuoQiu**.
+
+- The code is MIT. / 代码以 MIT 协议发布。
+- The character design of「小克 / Claude-chan」follows **ZipZipPipe**'s fan design.
+  This is fan work, not affiliated with Anthropic. / 角色设计来自 ZipZipPipe 的同人设定，
+  是粉丝自制作品，与 Anthropic 无关。
+- All illustrations and scene drawings (`scenes/*.svg`, derived from the original
+  `hooks/scenes/*.ts`) are shared for **non-commercial use only**. / 所有插画与场景图形
+  （由原作的 `hooks/scenes/*.ts` 提取而来）**仅限非商业使用**。
+- The look titles, aliases and palettes were taken from the original
+  `hooks/looks.ts`; `lib/schedule.js` is a direct port of the original
+  `hooks/schedule.ts`.

@@ -1,0 +1,5 @@
+# xiaoke-look: the Host half owns the look choice, the /xiaoke command, and the
+# scene bytes; the Client half (package.json dsh.client) paints them.
+- insert:
+    - id: xiaoke-look
+      name: '@local/xiaoke-look'
