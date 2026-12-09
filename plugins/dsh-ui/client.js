@@ -138,22 +138,14 @@ body {
   opacity: var(--dsh-wall-opacity, 1);
   transition: opacity 180ms ease;
 }
-#dsh-wall-blur {
-  z-index: -2;
-  background-size: cover;
-  background-position: right center;
-  filter: blur(26px) saturate(0.95) brightness(1.04);
-  transform: scale(1.12);
-}
 #dsh-wall-art {
   z-index: -1;
-  /* 顶部对齐：图的上边缘落在窗口最上方，被顶部菜单条盖住，
-     不会再在工作区那里露出生硬的截断线 */
-  background-size: auto 100%;
-  background-position: right top;
-  /* 浏览器没有不透明菜单条时，留一点顶边渐隐兜底 */
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 6%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 6%, #000 100%);
+  /* 整张图是按窗口尺寸合成的，直接 100% 100% 贴合，不裁切、不缩放。
+     第一层是遮罩色（会随 /xiaoke 的 veil 变化），第二层才是图 ——
+     这样顶栏、侧栏、会话区看到的是同一份遮罩，不会再不同步。 */
+  background-image: linear-gradient(var(--dsh-wall-veil-color, transparent), var(--dsh-wall-veil-color, transparent)), var(--dsh-wall-img);
+  background-size: 100% 100%;
+  background-position: left top;
 }
 
 html,
@@ -163,15 +155,18 @@ body {
 
 /* 7.1 隐藏小克自己那张只铺会话区的插画，避免和整窗壁纸错位 */
 html[data-dsh-wall] .xkl-img,
-html[data-dsh-wall] .xkl-back {
+html[data-dsh-wall] .xkl-back,
+html[data-dsh-wall] .xkl-veil,
+html[data-dsh-wall] .xkl-textback {
   display: none !important;
 }
 
 /* 7.2 顶部标题栏磨砂玻璃 */
 [data-dsh-frost] {
-  -webkit-backdrop-filter: blur(10px) saturate(1.1) !important;
-  backdrop-filter: blur(10px) saturate(1.1) !important;
-  background: color-mix(in srgb, var(--dsw-alias-bg-base, #f6f1e7) 45%, transparent) !important;
+  /* 按需求彻底去掉磨砂：不模糊、不留底色，标题栏直接透出壁纸 */
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: transparent !important;
 }
 
 /* 7.3 输入框改用主题色 */
@@ -364,39 +359,77 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
 
           // 把大面积的实心底色/渐变清掉，壁纸才能真的透出来。
           // 只清“布局壳层”，弹窗、菜单、固定定位的浮层一律放过。
+          const clearSurface = (node, vw, vh) => {
+            if (!(node instanceof Element)) return
+            if (node.id === BUTTON_ID) return
+            if (node.hasAttribute('data-dsh-wall-layer')) return
+            // 弹窗/对话框内部不动
+            if (node.closest('[role="dialog"], [aria-modal="true"]') !== null) return
+
+            const rect = node.getBoundingClientRect()
+            const fullHeightColumn = rect.height >= vh * 0.75
+            const hugeShell = rect.width >= vw * 0.8 && rect.height >= vh * 0.5
+            if (!fullHeightColumn && !hugeShell) return
+
+            const style = getComputedStyle(node)
+            // 固定定位的浮层（设置面板、菜单、通知）保留自身底色
+            if (style.position === 'fixed') return
+            if (style.backdropFilter && style.backdropFilter !== 'none') return
+
+            const bg = style.backgroundColor
+            const bgImage = style.backgroundImage
+            const hasColor = Boolean(bg) && bg !== 'transparent' && !/,\s*0\)$/.test(bg)
+            const hasImage = Boolean(bgImage) && bgImage !== 'none'
+            if (!hasColor && !hasImage) return
+
+            if (hasColor) node.style.setProperty('background-color', 'transparent', 'important')
+            if (hasImage) node.style.setProperty('background-image', 'none', 'important')
+          }
+
           const scrubSurfaces = () => {
             if (!document.documentElement.hasAttribute('data-dsh-wall')) return
 
             const vw = window.innerWidth
             const vh = window.innerHeight
-            const nodes = document.body.querySelectorAll('div, section, main, aside, header, nav')
             let budget = 2000
-
-            for (const node of nodes) {
+            for (const node of document.body.querySelectorAll('div, section, main, aside, header, nav')) {
               if (budget-- <= 0) break
-              if (node.id === BUTTON_ID) continue
+              clearSurface(node, vw, vh)
+            }
+          }
 
-              // 弹窗/对话框内部不动
-              if (node.closest('[role="dialog"], [aria-modal="true"]') !== null) continue
+          /* 待清理队列 + 下一帧执行。放在这里（而不是 observer 附近），
+             是因为 showWall 在启动路径上会先于 observer 定义被调用。 */
+          const pendingRoots = new Set()
+          let scrubRaf = 0
+          const flushScrub = () => {
+            scrubRaf = 0
+            if (!document.documentElement.hasAttribute('data-dsh-wall')) return
+            const roots = [...pendingRoots]
+            pendingRoots.clear()
+            for (const root of roots) scrubSubtree(root)
+            markComposer()
+          }
+          const requestScrub = () => {
+            if (pendingRoots.size === 0) return
+            if (scrubRaf !== 0) return
+            scrubRaf = window.requestAnimationFrame(flushScrub)
+          }
+          /* 只清刚插入的那棵子树 —— 切会话时 React 新建的容器在下一帧就被处理。 */
+          const scrubSubtree = (root) => {
+            if (!document.documentElement.hasAttribute('data-dsh-wall')) return
+            if (!(root instanceof Element)) return
 
-              const rect = node.getBoundingClientRect()
-              const fullHeightColumn = rect.height >= vh * 0.75
-              const hugeShell = rect.width >= vw * 0.8 && rect.height >= vh * 0.5
-              if (!fullHeightColumn && !hugeShell) continue
-
-              const style = getComputedStyle(node)
-              // 固定定位的浮层（设置面板、菜单、通知）保留自身底色
-              if (style.position === 'fixed') continue
-              if (style.backdropFilter && style.backdropFilter !== 'none') continue
-
-              const bg = style.backgroundColor
-              const bgImage = style.backgroundImage
-              const hasColor = Boolean(bg) && bg !== 'transparent' && !/,\s*0\)$/.test(bg)
-              const hasImage = Boolean(bgImage) && bgImage !== 'none'
-              if (!hasColor && !hasImage) continue
-
-              if (hasColor) node.style.setProperty('background-color', 'transparent', 'important')
-              if (hasImage) node.style.setProperty('background-image', 'none', 'important')
+            const vw = window.innerWidth
+            const vh = window.innerHeight
+            let budget = 160
+            const stack = [root]
+            while (stack.length > 0 && budget-- > 0) {
+              const node = stack.pop()
+              clearSurface(node, vw, vh)
+              for (const child of node.children) {
+                if (child.localName !== 'style' && child.localName !== 'script') stack.push(child)
+              }
             }
           }
 
@@ -420,18 +453,16 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
 
           // 两层壁纸节点：模糊底层 + 清晰上层
           const ensureWallLayers = () => {
-            for (const id of ['dsh-wall-blur', 'dsh-wall-art']) {
-              if (document.getElementById(id) !== null) continue
-              const layer = document.createElement('div')
-              layer.id = id
-              layer.setAttribute('data-dsh-wall-layer', '')
-              document.body.prepend(layer)
-            }
+            if (document.getElementById('dsh-wall-art') !== null) return
+            const layer = document.createElement('div')
+            layer.id = 'dsh-wall-art'
+            layer.setAttribute('data-dsh-wall-layer', '')
+            document.body.prepend(layer)
           }
 
           const removeWallLayers = () => {
-            document.getElementById('dsh-wall-blur')?.remove()
             document.getElementById('dsh-wall-art')?.remove()
+            document.getElementById('dsh-wall-blur')?.remove()
           }
 
           // 输入区：从真实的输入元素往上找一层作为容器，只染这一层，
@@ -455,8 +486,10 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
             node.setAttribute('data-dsh-composer', '')
           }
 
-          /* 静态化：取回场景 SVG，去掉 SMIL / CSS 动画后转成 blob URL，
-             这样壁纸是一张静止图，不再每帧重绘 */
+          /* 场景 SVG 直接渲染成**一整张静态图**：纸面、飘叶、插画都在同一张里。
+             叶子本来就在插画那个 <svg class="pic"> 里，靠 overflow="visible"
+             画到画面左侧，所以不需要分层、也不需要抠图。
+             动画被剥掉 → 叶子静止，合成和滚动都是零成本。 */
           const sceneUrls = new Map()
           const stripAnimation = (svg) => svg
             .replace(/<animate[\s\S]*?<\/animate>/gi, '')
@@ -466,51 +499,167 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
             .replace(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/gi, '')
             .replace(/animation\s*:[^;}]*;?/gi, '')
 
-          const staticScene = async (look) => {
+          /* 缓存：{ w, h, look, art }。窗口尺寸变了就重合成。 */
+          const WALL_CACHE_KEY = 'dsh-ui:wall-cache:v8'
+          const LEGACY_CACHE_KEYS = [
+            'dsh-ui:wall-cache',
+            'dsh-ui:wall-cache:v2',
+            'dsh-ui:wall-cache:v3',
+            'dsh-ui:wall-cache:v4',
+            'dsh-ui:wall-cache:v5',
+            'dsh-ui:wall-cache:v6',
+            'dsh-ui:wall-cache:v7',
+          ]
+          let wallCache = null
+          let wallCacheLoaded = false
+          const loadWallCache = () => {
+            if (wallCacheLoaded) return wallCache
+            wallCacheLoaded = true
+            try {
+              const raw = window.localStorage.getItem(WALL_CACHE_KEY)
+              if (raw !== null) {
+                const parsed = JSON.parse(raw)
+                if (typeof parsed === 'object' && parsed !== null
+                  && typeof parsed.art === 'string'
+                  && typeof parsed.look === 'string'
+                  && typeof parsed.w === 'number'
+                  && typeof parsed.h === 'number') {
+                  wallCache = parsed
+                }
+              }
+            } catch {
+              wallCache = null
+            }
+
+            return wallCache
+          }
+          const writeWallCache = (w, h, look, art, paper, veil) => {
+            wallCache = { w, h, look, art, paper, veil }
+            wallCacheLoaded = true
+            try {
+              window.localStorage.setItem(WALL_CACHE_KEY, JSON.stringify(wallCache))
+              for (const legacy of LEGACY_CACHE_KEYS) window.localStorage.removeItem(legacy)
+            } catch { /* 配额或隐私模式：缓存只是优化 */ }
+          }
+
+          const sceneSvg = async (look) => {
             if (sceneUrls.has(look)) return sceneUrls.get(look)
             try {
               const response = await fetch(`${API}/scene/${look}.svg`, { headers: { 'x-xiaoke-look': '1' } })
               if (!response.ok) return null
-              const svg = stripAnimation(await response.text())
-              const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
-              sceneUrls.set(look, url)
+              const raw = await response.text()
+              sceneUrls.set(look, raw)
 
-              return url
+              return raw
             } catch {
               return null
             }
           }
 
+          /* 按窗口尺寸合成一张图：根 svg 的 width/height 换成像素值，
+             根级 rect 铺满纸面，.pic 里的插画右对齐、叶子溢出到左侧。 */
+          const composeScene = async (rawText, width, height) => {
+            const sized = stripAnimation(rawText).replace(/<svg([^>]*)>/i, (tag, attrs) => {
+              const cleaned = attrs.replace(/\s(width|height)\s*=\s*"[^"]*"/gi, '')
+
+              return `<svg${cleaned} width="${width}" height="${height}">`
+            })
+            const url = URL.createObjectURL(new Blob([sized], { type: 'image/svg+xml' }))
+            const image = new Image()
+            image.src = url
+            try {
+              await image.decode()
+              const canvas = document.createElement('canvas')
+              canvas.width = width
+              canvas.height = height
+              const ctx = canvas.getContext('2d')
+              ctx.drawImage(image, 0, 0, width, height)
+              /* 左上角就是纸面：遮罩色取它，顶栏和会话区才不会洗出两种颜色 */
+              const paperPixel = ctx.getImageData(2, 2, 1, 1).data
+              const paper = [paperPixel[0], paperPixel[1], paperPixel[2]]
+
+              return { art: canvas.toDataURL('image/webp', 0.86), paper }
+            } catch {
+              return null
+            } finally {
+              URL.revokeObjectURL(url)
+            }
+          }
+
+          /* 贴图：只有一个变量、一个层。 */
+          const showWall = (artUrl, paper, veil) => {
+            const root = document.documentElement
+            root.style.setProperty('--dsh-wall-img', `url("${artUrl}")`)
+            const alpha = Math.min(1, Math.max(0, typeof veil === 'number' ? veil : 0))
+            const paperColor = Array.isArray(paper) && paper.length === 3 ? paper : null
+            root.style.setProperty(
+              '--dsh-wall-veil-color',
+              alpha > 0.001 && paperColor !== null
+                ? `rgba(${paperColor[0]}, ${paperColor[1]}, ${paperColor[2]}, ${alpha})`
+                : 'transparent',
+            )
+            root.setAttribute('data-dsh-wall', '')
+            ensureWallLayers()
+            /* 启动时界面可能先于壁纸渲染完：补几拍把已经画好却没清理过的表面捞回来 */
+            requestScrub()
+            scrubSurfaces()
+            markComposer()
+            window.requestAnimationFrame(() => { flushScrub(); scrubSurfaces(); markComposer() })
+            window.setTimeout(() => { scrubSurfaces(); frostTopBars(); markComposer() }, 260)
+            window.setTimeout(() => { scrubSurfaces(); markComposer() }, 900)
+          }
+
           let wallLook = ''
+          let wallSize = ''
+          let wallVeil = ''
           const syncWall = async () => {
+            const width = Math.max(320, Math.round(window.innerWidth))
+            const height = Math.max(240, Math.round(window.innerHeight))
+            const size = `${width}x${height}`
             try {
               const response = await fetch(`${API}/state`, { headers: { 'x-xiaoke-look': '1' } })
               if (!response.ok) return
               const state = await response.json()
               const look = state === null || state === undefined ? null : state.effective
+              const veil = typeof state?.veil === 'number' ? state.veil : 0
+              const veilKey = veil.toFixed(3)
 
               if (look === null || look === undefined) {
                 wallLook = ''
+                wallSize = ''
+                wallVeil = ''
                 document.documentElement.removeAttribute('data-dsh-wall')
                 removeWallLayers()
 
                 return
               }
 
-              if (look === wallLook) return
+              /* look / 窗口尺寸 / 遮罩值，三者都没变才跳过 */
+              const lookChanged = look !== wallLook
+              const sizeChanged = size !== wallSize
+              const veilChanged = veilKey !== wallVeil
+              if (!lookChanged && !sizeChanged && !veilChanged) return
               wallLook = look
+              wallSize = size
+              wallVeil = veilKey
 
-              const url = await staticScene(look)
-              document.documentElement.style.setProperty('--dsh-wall-img', `url("${url === null ? `${API}/scene/${look}.svg` : url}")`)
-              document.documentElement.setAttribute('data-dsh-wall', '')
-              ensureWallLayers()
+              const cached = loadWallCache()
+              if (cached !== null && cached.look === look && cached.w === width && cached.h === height) {
+                /* 遮罩是纯 CSS 变量，改它不需要重合成 */
+                showWall(cached.art, cached.paper, veil)
 
-              scrubSurfaces()
-              frostTopBars()
-              markComposer()
-              window.setTimeout(scrubSurfaces, 800)
-              window.setTimeout(markComposer, 900)
-              window.setTimeout(scrubSurfaces, 2200)
+                return
+              }
+
+              const raw = await sceneSvg(look)
+              const composed = raw === null ? null : await composeScene(raw, width, height)
+              if (composed === null) {
+                showWall(`${API}/scene/${look}.svg`, null, veil)
+
+                return
+              }
+              writeWallCache(width, height, look, composed.art, composed.paper, veil)
+              if (wallLook === look && wallSize === size) showWall(composed.art, composed.paper, veil)
             } catch { /* 宿主可能正在重启，下一轮再试 */ }
           }
 
@@ -534,12 +683,22 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
           document.addEventListener('click', poke, true)
           document.addEventListener('keydown', poke, true)
           syncButton()
+          /* 第一帧就用上次缓存的壁纸铺上（同步、零网络），随后再和 Host 对状态；
+             对上了就是零成本确认，对不上才换图。 */
+          const warm = loadWallCache()
+          if (warm !== null
+            && warm.w === Math.round(window.innerWidth)
+            && warm.h === Math.round(window.innerHeight)) {
+            showWall(warm.art, warm.paper, warm.veil)
+            console.info('[dsh-ui] wallpaper from cache at', Math.round(performance.now()), 'ms')
+          }
           wallBusy = true
           syncWall().finally(() => { wallBusy = false })
 
           /* 切换会话 / 新会话时，React 会重建一层带底色的表面。
-             防抖从 600ms 降到 180ms，并在窗口重新获得焦点时立刻补一次，
-             避免"要过一会壁纸才出来"。 */
+             现在不再等 180ms 全量补扫：把新增节点收集起来，下一帧就地清掉，
+             感知上就是"立刻"，而且每次只扫新增子树（开销比全量小得多）。
+             180ms 的全量 tidy 只作为兜底，保留但降级为保底手段。 */
           let tidyTimer = 0
           const tidyNow = () => {
             window.clearTimeout(tidyTimer)
@@ -552,11 +711,29 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
             if (document.visibilityState === 'hidden') return
             if (!document.documentElement.hasAttribute('data-dsh-wall')) return
             window.clearTimeout(tidyTimer)
-            tidyTimer = window.setTimeout(tidyNow, 180)
+            tidyTimer = window.setTimeout(tidyNow, 400)
           }
-          const observer = new MutationObserver(() => {
-            scheduleTidy()
+
+          const observer = new MutationObserver((records) => {
             syncButton()
+            let addedAny = false
+            for (const record of records) {
+              for (const node of record.addedNodes) {
+                if (node.nodeType !== 1) continue
+                if (node.hasAttribute('data-dsh-wall-layer')) continue
+                addedAny = true
+                /* 壁纸还没贴上时也要收：这些节点会留在队列里，
+                   等 showWall 贴完壁纸后由它统一冲刷（启动时标题栏不透明就是这样漏掉的）。 */
+                pendingRoots.add(node)
+              }
+            }
+            if (addedAny) {
+              requestScrub()
+
+              return
+            }
+            /* 没有新增节点（只是样式/文本变化）时，才退回低频全量兜底 */
+            scheduleTidy()
           })
           observer.observe(document.body, { childList: true, subtree: true })
           const onFocus = () => { tidyNow(); poke() }
