@@ -524,20 +524,28 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
           syncButton()
           syncWall()
 
-          /* 切换会话 / 新会话时，React 会重建一层带底色的表面，
-             只在结构变化后补一次清理（防抖 600ms，隐藏时不跑） */
+          /* 切换会话 / 新会话时，React 会重建一层带底色的表面。
+             防抖从 600ms 降到 180ms，并在窗口重新获得焦点时立刻补一次，
+             避免"要过一会壁纸才出来"。 */
           let tidyTimer = 0
+          const tidyNow = () => {
+            window.clearTimeout(tidyTimer)
+            if (!document.documentElement.hasAttribute('data-dsh-wall')) return
+            ensureWallLayers()
+            scrubSurfaces()
+            markComposer()
+          }
           const scheduleTidy = () => {
             if (document.visibilityState === 'hidden') return
             if (!document.documentElement.hasAttribute('data-dsh-wall')) return
             window.clearTimeout(tidyTimer)
-            tidyTimer = window.setTimeout(() => {
-              scrubSurfaces()
-              markComposer()
-            }, 600)
+            tidyTimer = window.setTimeout(tidyNow, 180)
           }
           const observer = new MutationObserver(scheduleTidy)
           observer.observe(document.body, { childList: true, subtree: true })
+          const onFocus = () => tidyNow()
+          window.addEventListener('focus', onFocus)
+          document.addEventListener('visibilitychange', onFocus)
 
           const slot = ctx.slots.inject('settings.general.item', () => ctx.slots.register({
             name: 'settings.general.item',
@@ -556,6 +564,8 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
             window.clearInterval(wallTimer)
             window.clearTimeout(tidyTimer)
             observer.disconnect()
+            window.removeEventListener('focus', onFocus)
+            document.removeEventListener('visibilitychange', onFocus)
             for (const url of sceneUrls.values()) URL.revokeObjectURL(url)
             sceneUrls.clear()
             style.remove()
