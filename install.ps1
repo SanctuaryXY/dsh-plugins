@@ -1,4 +1,4 @@
-# 把本仓库的两个插件链接进 DSH profile，并幂等写入 patch 条目。
+﻿# 把本仓库的两个插件链接进 DSH profile，并幂等写入 patch 条目。
 # 用法：pwsh -File .\install.ps1
 
 $ErrorActionPreference = 'Stop'
@@ -43,7 +43,8 @@ foreach ($profileName in @('web', 'desktop')) {
     if (-not (Test-Path $source)) { Write-Host "  缺少插件目录: $source"; continue }
     Push-Location $profileDir
     try {
-      & $pnpm add "link:$source" --reporter=append-only | Out-Null
+      $linkTarget = 'link:' + ($source -replace '\\', '/')
+      & $pnpm add $linkTarget --reporter=append-only | Out-Null
       Write-Host "  已链接: $($p.Name)"
     } finally {
       Pop-Location
