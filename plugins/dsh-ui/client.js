@@ -131,9 +131,17 @@ body {
 }
 [data-dsh-wall-layer] {
   position: fixed;
-  inset: 0;
+  left: 0;
+  top: 0;
+  /* 不用 inset:0 —— 应用里存在 transform/zoom 类祖先时，fixed 元素的包含块
+     会变成那个祖先，尺寸就停在旧窗口大小（实测 1282x822 vs 视口 1536x824），
+     右侧露出一条底色。视口单位不受包含块影响。 */
+  width: 100vw;
+  height: 100vh;
   pointer-events: none;
   background-repeat: no-repeat;
+  /* 兜底底色 = 原画纸色：边缘万一有没铺到的区域，也不会露出主题底色形成"白框" */
+  background-color: var(--dsh-wall-paper-color, transparent);
   background-image: var(--dsh-wall-img);
   opacity: var(--dsh-wall-opacity, 1);
   transition: opacity 180ms ease;
@@ -144,8 +152,13 @@ body {
      第一层是遮罩色（会随 /xiaoke 的 veil 变化），第二层才是图 ——
      这样顶栏、侧栏、会话区看到的是同一份遮罩，不会再不同步。 */
   background-image: linear-gradient(var(--dsh-wall-veil-color, transparent), var(--dsh-wall-veil-color, transparent)), var(--dsh-wall-img);
-  background-size: 100% 100%;
-  background-position: left top;
+  /* cover 而不是 100% 100%：窗口尺寸刚变、新图还没合并好的那几百毫秒里，
+     旧图是等比例放大（看起来像轻微推近），不会被拉扁或撑长。
+     合成完成后的图与窗口同尺寸，cover 等价于精确贴合。 */
+  /* auto 100%：高度贴合、宽度等比，窗口变宽时只在左侧露出纸色（有兜底色），
+     不会拉伸、不会推近；配合"只合成一次"就完全没有 resize 的过渡。 */
+  background-size: auto 100%;
+  background-position: right center;
 }
 
 html,
@@ -176,6 +189,14 @@ html[data-dsh-wall] .xkl-textback {
   backdrop-filter: blur(6px) !important;
   border-color: transparent !important;
   box-shadow: none !important;
+}
+
+/* 7.3.1 代码块卡片：默认是纯白 rgb(249,250,251)，压在壁纸上就是一块白板。
+       改成半透明让它跟壁纸融合，同时保留足够对比度给代码文字。 */
+html[data-dsh-wall] .md-code-block,
+html[data-dsh-wall] [class*="md-code-block"] {
+  background: color-mix(in srgb, var(--dsw-alias-bg-module-platform, #fbfaf8) 68%, transparent) !important;
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--dsw-alias-border-l3, #9a8f86) 22%, transparent) !important;
 }
 
 /* 7.4 会话区这些稳定属性/类名直接透明，不依赖尺寸判断 */
@@ -500,7 +521,7 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
             .replace(/animation\s*:[^;}]*;?/gi, '')
 
           /* 缓存：{ w, h, look, art }。窗口尺寸变了就重合成。 */
-          const WALL_CACHE_KEY = 'dsh-ui:wall-cache:v8'
+          const WALL_CACHE_KEY = 'dsh-ui:wall-cache:v11'
           const LEGACY_CACHE_KEYS = [
             'dsh-ui:wall-cache',
             'dsh-ui:wall-cache:v2',
@@ -509,6 +530,7 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
             'dsh-ui:wall-cache:v5',
             'dsh-ui:wall-cache:v6',
             'dsh-ui:wall-cache:v7',
+            'dsh-ui:wall-cache:v8',
           ]
           let wallCache = null
           let wallCacheLoaded = false
@@ -521,9 +543,7 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
                 const parsed = JSON.parse(raw)
                 if (typeof parsed === 'object' && parsed !== null
                   && typeof parsed.art === 'string'
-                  && typeof parsed.look === 'string'
-                  && typeof parsed.w === 'number'
-                  && typeof parsed.h === 'number') {
+                  && typeof parsed.look === 'string') {
                   wallCache = parsed
                 }
               }
@@ -533,8 +553,8 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
 
             return wallCache
           }
-          const writeWallCache = (w, h, look, art, paper, veil) => {
-            wallCache = { w, h, look, art, paper, veil }
+          const writeWallCache = (look, art, paper) => {
+            wallCache = { look, art, paper }
             wallCacheLoaded = true
             try {
               window.localStorage.setItem(WALL_CACHE_KEY, JSON.stringify(wallCache))
@@ -558,7 +578,11 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
 
           /* 按窗口尺寸合成一张图：根 svg 的 width/height 换成像素值，
              根级 rect 铺满纸面，.pic 里的插画右对齐、叶子溢出到左侧。 */
-          const composeScene = async (rawText, width, height) => {
+          const REF_WIDTH = 3440
+          const REF_HEIGHT = 1440
+          const composeScene = async (rawText) => {
+            const width = REF_WIDTH
+            const height = REF_HEIGHT
             const sized = stripAnimation(rawText).replace(/<svg([^>]*)>/i, (tag, attrs) => {
               const cleaned = attrs.replace(/\s(width|height)\s*=\s*"[^"]*"/gi, '')
 
@@ -592,6 +616,12 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
             root.style.setProperty('--dsh-wall-img', `url("${artUrl}")`)
             const alpha = Math.min(1, Math.max(0, typeof veil === 'number' ? veil : 0))
             const paperColor = Array.isArray(paper) && paper.length === 3 ? paper : null
+            if (paperColor !== null) {
+              root.style.setProperty(
+                '--dsh-wall-paper-color',
+                `rgb(${paperColor[0]}, ${paperColor[1]}, ${paperColor[2]})`,
+              )
+            }
             root.style.setProperty(
               '--dsh-wall-veil-color',
               alpha > 0.001 && paperColor !== null
@@ -610,12 +640,8 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
           }
 
           let wallLook = ''
-          let wallSize = ''
           let wallVeil = ''
           const syncWall = async () => {
-            const width = Math.max(320, Math.round(window.innerWidth))
-            const height = Math.max(240, Math.round(window.innerHeight))
-            const size = `${width}x${height}`
             try {
               const response = await fetch(`${API}/state`, { headers: { 'x-xiaoke-look': '1' } })
               if (!response.ok) return
@@ -626,7 +652,6 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
 
               if (look === null || look === undefined) {
                 wallLook = ''
-                wallSize = ''
                 wallVeil = ''
                 document.documentElement.removeAttribute('data-dsh-wall')
                 removeWallLayers()
@@ -634,17 +659,15 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
                 return
               }
 
-              /* look / 窗口尺寸 / 遮罩值，三者都没变才跳过 */
+              /* 只和 look / 遮罩值有关：窗口尺寸变了也不需要重新合成（CSS 等比缩放） */
               const lookChanged = look !== wallLook
-              const sizeChanged = size !== wallSize
               const veilChanged = veilKey !== wallVeil
-              if (!lookChanged && !sizeChanged && !veilChanged) return
+              if (!lookChanged && !veilChanged) return
               wallLook = look
-              wallSize = size
               wallVeil = veilKey
 
               const cached = loadWallCache()
-              if (cached !== null && cached.look === look && cached.w === width && cached.h === height) {
+              if (cached !== null && cached.look === look) {
                 /* 遮罩是纯 CSS 变量，改它不需要重合成 */
                 showWall(cached.art, cached.paper, veil)
 
@@ -652,14 +675,14 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
               }
 
               const raw = await sceneSvg(look)
-              const composed = raw === null ? null : await composeScene(raw, width, height)
+              const composed = raw === null ? null : await composeScene(raw)
               if (composed === null) {
                 showWall(`${API}/scene/${look}.svg`, null, veil)
 
                 return
               }
-              writeWallCache(width, height, look, composed.art, composed.paper, veil)
-              if (wallLook === look && wallSize === size) showWall(composed.art, composed.paper, veil)
+              writeWallCache(look, composed.art, composed.paper)
+              if (wallLook === look) showWall(composed.art, composed.paper, veil)
             } catch { /* 宿主可能正在重启，下一轮再试 */ }
           }
 
@@ -678,7 +701,22 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
             }
           }
 
-          window.addEventListener('resize', () => { poke(); scrubSurfaces(); markComposer() })
+          /* resize 时 React 还没重排完，当次扫一遍扫不到重排后刷出的底色；
+             之后只能等 MutationObserver（纯样式变化要等 400ms 兜底）。
+             所以在 resize 后连续补几拍，消掉"缩放瞬间闪一下"。 */
+          let resizeTimer = 0
+          let resizeSettle = 0
+          window.addEventListener('resize', () => {
+            syncButton()
+            scrubSurfaces()
+            markComposer()
+            window.requestAnimationFrame(() => { scrubSurfaces(); markComposer() })
+            window.clearTimeout(resizeTimer)
+            /* 尺寸变化不再需要重新合成：图是固定参考尺寸，靠 CSS 等比缩放 */
+            resizeTimer = window.setTimeout(() => { scrubSurfaces(); frostTopBars(); markComposer() }, 120)
+            window.clearTimeout(resizeSettle)
+            resizeSettle = window.setTimeout(() => { scrubSurfaces(); markComposer() }, 380)
+          })
           document.addEventListener('pointerdown', poke, true)
           document.addEventListener('click', poke, true)
           document.addEventListener('keydown', poke, true)
