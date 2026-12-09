@@ -145,6 +145,9 @@ body {
   z-index: -1;
   background-size: auto 92%;
   background-position: right bottom;
+  /* 顶边渐隐：图不够宽时不要生硬截断 */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 100%);
 }
 
 html,
