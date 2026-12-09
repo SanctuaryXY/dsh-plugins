@@ -514,15 +514,28 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
             } catch { /* 宿主可能正在重启，下一轮再试 */ }
           }
 
-          const buttonTimer = window.setInterval(syncButton, 1500)
-          const wallTimer = window.setInterval(syncWall, 5000)
-          window.addEventListener('resize', () => {
+          /* 事件驱动：点击/按键/焦点变化时立刻对齐一次，
+             不再每 1.5s / 5s 定时巡逻；只保留 30s 的兜底轮询 */
+          let lastPoke = 0
+          let wallBusy = false
+          const poke = () => {
+            const now = Date.now()
+            if (now - lastPoke < 400) return
+            lastPoke = now
             syncButton()
-            scrubSurfaces()
-            markComposer()
-          })
+            if (!wallBusy) {
+              wallBusy = true
+              syncWall().finally(() => { wallBusy = false })
+            }
+          }
+
+          window.addEventListener('resize', () => { poke(); scrubSurfaces(); markComposer() })
+          document.addEventListener('pointerdown', poke, true)
+          document.addEventListener('click', poke, true)
+          document.addEventListener('keydown', poke, true)
           syncButton()
-          syncWall()
+          wallBusy = true
+          syncWall().finally(() => { wallBusy = false })
 
           /* 切换会话 / 新会话时，React 会重建一层带底色的表面。
              防抖从 600ms 降到 180ms，并在窗口重新获得焦点时立刻补一次，
@@ -541,11 +554,15 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
             window.clearTimeout(tidyTimer)
             tidyTimer = window.setTimeout(tidyNow, 180)
           }
-          const observer = new MutationObserver(scheduleTidy)
+          const observer = new MutationObserver(() => {
+            scheduleTidy()
+            syncButton()
+          })
           observer.observe(document.body, { childList: true, subtree: true })
-          const onFocus = () => tidyNow()
+          const onFocus = () => { tidyNow(); poke() }
           window.addEventListener('focus', onFocus)
           document.addEventListener('visibilitychange', onFocus)
+          const wallTimer = window.setInterval(syncWall, 30000)
 
           const slot = ctx.slots.inject('settings.general.item', () => ctx.slots.register({
             name: 'settings.general.item',
@@ -560,12 +577,14 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
           }, WallOpacityRow))
 
           return () => {
-            window.clearInterval(buttonTimer)
             window.clearInterval(wallTimer)
             window.clearTimeout(tidyTimer)
             observer.disconnect()
             window.removeEventListener('focus', onFocus)
             document.removeEventListener('visibilitychange', onFocus)
+            document.removeEventListener('pointerdown', poke, true)
+            document.removeEventListener('click', poke, true)
+            document.removeEventListener('keydown', poke, true)
             for (const url of sceneUrls.values()) URL.revokeObjectURL(url)
             sceneUrls.clear()
             style.remove()
