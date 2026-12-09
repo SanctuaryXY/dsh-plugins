@@ -143,11 +143,13 @@ body {
 }
 #dsh-wall-art {
   z-index: -1;
-  background-size: auto 92%;
-  background-position: right bottom;
-  /* 顶边渐隐：图不够宽时不要生硬截断 */
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 100%);
+  /* 顶部对齐：图的上边缘落在窗口最上方，被顶部菜单条盖住，
+     不会再在工作区那里露出生硬的截断线 */
+  background-size: auto 100%;
+  background-position: right top;
+  /* 浏览器没有不透明菜单条时，留一点顶边渐隐兜底 */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 6%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 6%, #000 100%);
 }
 
 html,
