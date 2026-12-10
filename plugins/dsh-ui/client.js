@@ -390,6 +390,69 @@ div[class*="_dock"] {
 div[class*="_root"]:has([class*="_dock"]) {
   padding-bottom: 0 !important;
 }
+
+/* ===== 右侧栏：不碰壁纸，只压住会话区的文字 =====
+   面板是“绝对定位 + 右对齐”渲染在右列（[data-rightbar-col]）里的，宽度超出那一列就会往左
+   铺到会话区上方。这里刻意保持**全透明**：任何底色或 backdrop-filter 都会把壁纸一起盖住/糊掉，
+   而壁纸（人物）是这套主题的主角。只留一条左边线做分隔。
+   真正的遮挡交给下面的 -cover 规则：只在它确实压到会话区时，把会话区的内容软化掉。 */
+/* 分隔线挂在右列自己的左边界上，不跟着面板内容滑动。
+   动画期间列边界一直在动，线跟着边界走，读起来就是"面板的边缘"；
+   如果线挂在内容上，内容因为起跑延迟永远落后于边界，就会出现"内容被裁了、边界上却没有线"。 */
+div[data-rightbar-col]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(60, 48, 32, 0.18);
+  pointer-events: none;
+}
+
+/* 挤压要抢在面板滑入之前跑完，否则看起来像被拖着走。
+   这里不写 CSS：过渡时长在“过渡启动那一刻”就捕获了，而面板展开、布局 store 更新、
+   列宽变化都挤在同一帧里前后脚发生，样式表里的规则赶不上。由 JS 在插件启动时就写进
+   框架的**行内样式**（带 !important），早于任何一次过渡，才真正生效。
+   注意 frame 的 grid 过渡也只有 grid-template-columns 这一条，所以不会误伤别的动画。 */
+
+/* 兜底裁剪：万一“面板出现”和“列宽落位”差了半帧，内容也不会跑到会话区上方。
+   列宽现在是 0ms 瞬时落位（见 syncFrameTransition），正常情况下这条不起作用。 */
+div[class*="_frame"][data-animating] [data-rightbar-col]:has([data-sidebar-right-panel="push"]) {
+  overflow: clip !important;
+}
+
+/* 右侧栏的进出：瞬时落位 + 内容原地淡入，不做位移动画。
+   为什么不再做位移：位移要成立，必须让“列边界”和“内容左边缘”每一帧精确重合，
+   而这依赖应用内部的两个动画同起同速；实测不同步，边界就会扫过内容，
+   表现正是“图标被截断又出现”。没有移动的边界，截断就不可能发生。
+   列宽已由 JS 行内样式压到 0ms（见 syncFrameTransition），这里只管内容的出现方式。 */
+@keyframes dsh-rb-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+div[data-sidebar-right-panel] [data-dockkit-host="dock"],
+div[data-sidebar-right-panel] [data-dockkit-empty],
+div[data-sidebar-right-panel] [data-dockkit-divider] {
+  /* 收起方向立即隐藏：列宽也是瞬时的，不留“内容悬在会话区上”的时间 */
+  transition: visibility 0s linear 0s !important;
+}
+div[data-sidebar-right-panel][data-sidebar-right-open] [data-dockkit-host="dock"],
+div[data-sidebar-right-panel][data-sidebar-right-open] [data-dockkit-empty],
+div[data-sidebar-right-panel][data-sidebar-right-open] [data-dockkit-divider] {
+  animation: dsh-rb-fade-in 120ms ease-out both !important;
+}
+
+/* 右侧栏真的盖住会话区时，软化会话区的内容。
+   filter 作用在内容层上：文字被糊开，壁纸在它背后，完全不受影响。
+   强度按“叠上之后读不清底下是什么”来定，不必留可读性。 */
+[class*="_centerCol"] {
+  transition: filter 240ms ease, opacity 240ms ease;
+}
+html[data-dsh-rb-cover] [class*="_centerCol"] {
+  filter: blur(12px) !important;
+  opacity: 0.32 !important;
+}
 `
           document.head.appendChild(style)
 
@@ -534,9 +597,81 @@ div[class*="_root"]:has([class*="_dock"]) {
             document.getElementById('dsh-wall-blur')?.remove()
           }
 
+          /* 右侧栏是否真的盖住了会话区。
+             分两种，不能同一套判定：
+             - fullscreen 模式（窄窗口整窗覆盖）：面板宽度就是 100vw，它一定盖住会话区，
+               立刻软掉；这里没有"过渡瞬间误判"的问题，因为整窗覆盖本来就是终态。
+             - push 模式（并排挤压）：列宽是过渡着长大的，开头几帧一定比面板窄，
+               直接比宽度会误判成"覆盖"→ 会话区先闪一下模糊。所以只认"停稳之后仍然更窄"。
+               面板滑入和列宽在 CSS 里已经锁成同一条曲线，正常情况下不会被判成覆盖。 */
+          let coverTimer = 0
+          const rightbarParts = () => {
+            const panel = document.querySelector('[data-sidebar-right-panel][data-sidebar-right-open]')
+            if (panel === null) return null
+            const col = document.querySelector('[data-rightbar-col]')
+            if (col === null) return null
+
+            return { panel, col }
+          }
+          /* 框架的 grid 过渡压到 0ms（一帧到位）：样式表赶不上过渡启动那一刻（见 CSS 注释），
+             行内 !important 最早写、也一定赢。frame 可能被 React 重建，所以每次机会都补一遍。
+             0ms 是有意的：没有正在移动的列边界，就不会出现“边界扫过内容”的截断感。 */
+          const FRAME_DURATION = '0ms'
+          const syncFrameTransition = () => {
+            const frame = document.querySelector('[class*="_frame"]')
+            if (frame === null) return
+            if (frame.style.getPropertyValue('transition-duration') === FRAME_DURATION) return
+            frame.style.setProperty('transition-duration', FRAME_DURATION, 'important')
+          }
+          const overflowedColumn = parts => parts.panel.getBoundingClientRect().width > parts.col.getBoundingClientRect().width + 2
+          const dropCover = () => {
+            if (coverTimer !== 0) {
+              window.clearTimeout(coverTimer)
+              coverTimer = 0
+            }
+            document.documentElement.removeAttribute('data-dsh-rb-cover')
+          }
+          const markRightbarCover = () => {
+            const root = document.documentElement
+            const parts = rightbarParts()
+            if (parts === null) {
+              dropCover()
+
+              return
+            }
+
+            if (parts.panel.getAttribute('data-sidebar-right-panel') === 'fullscreen') {
+              if (coverTimer !== 0) {
+                window.clearTimeout(coverTimer)
+                coverTimer = 0
+              }
+              if (!root.hasAttribute('data-dsh-rb-cover')) root.setAttribute('data-dsh-rb-cover', '')
+
+              return
+            }
+            if (!overflowedColumn(parts)) {
+              dropCover()
+
+              return
+            }
+            if (root.hasAttribute('data-dsh-rb-cover')) return
+            if (coverTimer !== 0) return
+            /* push 模式下多等一拍：过渡中的窄列不算真的盖住 */
+            coverTimer = window.setTimeout(() => {
+              coverTimer = 0
+              const settled = rightbarParts()
+              if (settled !== null && overflowedColumn(settled)) {
+                root.setAttribute('data-dsh-rb-cover', '')
+              }
+            }, 420)
+          }
+
           // 输入区：DSH 自带 [data-composer-card]；往上找到带 "_root" 的那层
           // （F12 里是 div.GRgSLq_root），标出来供 CSS 铺实色。
           const markComposer = () => {
+            /* 所有调用点都跟着对一次右侧栏状态：开关侧栏、resize、切会话都会经过这里。 */
+            syncFrameTransition()
+            markRightbarCover()
             const card = document.querySelector('[data-composer-card]')
             if (card === null) return
 
@@ -801,7 +936,13 @@ div[class*="_root"]:has([class*="_dock"]) {
           const observer = new MutationObserver((records) => {
             syncButton()
             let addedAny = false
+            let attrAny = false
             for (const record of records) {
+              /* 只监听右侧栏的展开属性：它变化时 DOM 结构不一定变，但覆盖状态要立刻跟上 */
+              if (record.type === 'attributes') {
+                attrAny = true
+                continue
+              }
               for (const node of record.addedNodes) {
                 if (node.nodeType !== 1) continue
                 if (node.hasAttribute('data-dsh-wall-layer')) continue
@@ -812,15 +953,29 @@ div[class*="_root"]:has([class*="_dock"]) {
               }
             }
             if (addedAny) {
+              markComposer()
               requestScrub()
+
+              return
+            }
+            if (attrAny) {
+              markComposer()
 
               return
             }
             /* 没有新增节点（只是样式/文本变化）时，才退回低频全量兜底 */
             scheduleTidy()
           })
-          observer.observe(document.body, { childList: true, subtree: true })
+          observer.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['data-sidebar-right-open'],
+          })
           const onFocus = () => { tidyNow(); poke() }
+
+
+
           window.addEventListener('focus', onFocus)
           document.addEventListener('visibilitychange', onFocus)
           const wallTimer = window.setInterval(syncWall, 30000)
@@ -840,6 +995,7 @@ div[class*="_root"]:has([class*="_dock"]) {
           return () => {
             window.clearInterval(wallTimer)
             window.clearTimeout(tidyTimer)
+            window.clearTimeout(coverTimer)
             observer.disconnect()
             window.removeEventListener('focus', onFocus)
             document.removeEventListener('visibilitychange', onFocus)
@@ -853,6 +1009,7 @@ div[class*="_root"]:has([class*="_dock"]) {
             removeWallLayers()
             document.documentElement.removeAttribute('data-dsh-wall')
             document.documentElement.removeAttribute('data-dsh-desktop')
+            document.documentElement.removeAttribute('data-dsh-rb-cover')
             if (typeof slot === 'function') slot()
             if (typeof opacitySlot === 'function') opacitySlot()
           }
