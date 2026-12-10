@@ -382,8 +382,13 @@ div[class*="_dock"] {
   background: var(--dsw-alias-bg-base, #f8f3ea) !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
-  /* 向下补一小段，盖住 root 底部 4px 内边距那条缝 */
-  box-shadow: 0 6px 0 var(--dsw-alias-bg-base, #f8f3ea) !important;
+  box-shadow: none !important;
+}
+
+/* 4. 底部那条缝的成因是输入区容器的 padding-bottom（当前 4px）。
+    直接把它归零 —— 不写死像素，内边距以后变大也不会再露缝。 */
+div[class*="_root"]:has([class*="_dock"]) {
+  padding-bottom: 0 !important;
 }
 `
           document.head.appendChild(style)
