@@ -447,7 +447,7 @@ div[data-sidebar-right-panel][data-sidebar-right-open] [data-dockkit-divider] {
    filter 作用在内容层上：文字被糊开，壁纸在它背后，完全不受影响。
    强度按“叠上之后读不清底下是什么”来定，不必留可读性。 */
 [class*="_centerCol"] {
-  transition: filter 240ms ease, opacity 240ms ease;
+  transition: filter 140ms ease, opacity 140ms ease;
 }
 html[data-dsh-rb-cover] [class*="_centerCol"] {
   filter: blur(12px) !important;
@@ -631,7 +631,17 @@ html[data-dsh-rb-cover] [class*="_centerCol"] {
             }
             document.documentElement.removeAttribute('data-dsh-rb-cover')
           }
-          const markRightbarCover = () => {
+          /* 把会话列的 filter/opacity 过渡临时关掉一拍，让模糊“直接贴上”而不是淡入。
+             下一帧再恢复过渡，之后正常的进出（开关侧栏）仍然是渐变。 */
+          const snapCenterSoftening = () => {
+            const center = document.querySelector('[class*="_centerCol"]')
+            if (center === null) return
+            center.style.setProperty('transition', 'none', 'important')
+            window.requestAnimationFrame(() => {
+              window.requestAnimationFrame(() => center.style.removeProperty('transition'))
+            })
+          }
+          const markRightbarCover = (immediate) => {
             const root = document.documentElement
             const parts = rightbarParts()
             if (parts === null) {
@@ -645,7 +655,10 @@ html[data-dsh-rb-cover] [class*="_centerCol"] {
                 window.clearTimeout(coverTimer)
                 coverTimer = 0
               }
-              if (!root.hasAttribute('data-dsh-rb-cover')) root.setAttribute('data-dsh-rb-cover', '')
+              if (!root.hasAttribute('data-dsh-rb-cover')) {
+                if (immediate === true) snapCenterSoftening()
+                root.setAttribute('data-dsh-rb-cover', '')
+              }
 
               return
             }
@@ -655,8 +668,20 @@ html[data-dsh-rb-cover] [class*="_centerCol"] {
               return
             }
             if (root.hasAttribute('data-dsh-rb-cover')) return
+            if (immediate === true) {
+              if (coverTimer !== 0) {
+                window.clearTimeout(coverTimer)
+                coverTimer = 0
+              }
+              /* 拖窗口/尺寸变化：模糊要“当场”到位，不走 140ms 淡入，
+                 否则第一帧仍然是重叠的清晰文字。 */
+              snapCenterSoftening()
+              root.setAttribute('data-dsh-rb-cover', '')
+
+              return
+            }
             if (coverTimer !== 0) return
-            /* push 模式下多等一拍：过渡中的窄列不算真的盖住 */
+            /* push 模式下多等一拍：过渡中的窄列不算真的盖住（拖窗口时走 immediate，不等） */
             coverTimer = window.setTimeout(() => {
               coverTimer = 0
               const settled = rightbarParts()
@@ -666,11 +691,32 @@ html[data-dsh-rb-cover] [class*="_centerCol"] {
             }, 420)
           }
 
+          /* resize 事件早于布局重排，回调里量到的是旧几何；ResizeObserver 的回调在
+             布局之后、绘制之前，正好能在同一帧内判定“面板已经压到会话区”，消掉那一帧延迟。 */
+          let rbColEl = null
+          let rbPanelEl = null
+          const rbResizeObserver = new ResizeObserver(() => { markRightbarCover(true) })
+          const observeRightbar = () => {
+            const col = document.querySelector('[data-rightbar-col]')
+            const panel = document.querySelector('[data-sidebar-right-panel]')
+            if (col !== rbColEl) {
+              if (rbColEl !== null) rbResizeObserver.unobserve(rbColEl)
+              rbColEl = col
+              if (col !== null) rbResizeObserver.observe(col)
+            }
+            if (panel !== rbPanelEl) {
+              if (rbPanelEl !== null) rbResizeObserver.unobserve(rbPanelEl)
+              rbPanelEl = panel
+              if (panel !== null) rbResizeObserver.observe(panel)
+            }
+          }
+
           // 输入区：DSH 自带 [data-composer-card]；往上找到带 "_root" 的那层
           // （F12 里是 div.GRgSLq_root），标出来供 CSS 铺实色。
           const markComposer = () => {
             /* 所有调用点都跟着对一次右侧栏状态：开关侧栏、resize、切会话都会经过这里。 */
             syncFrameTransition()
+            observeRightbar()
             markRightbarCover()
             const card = document.querySelector('[data-composer-card]')
             if (card === null) return
@@ -891,7 +937,10 @@ html[data-dsh-rb-cover] [class*="_centerCol"] {
             syncButton()
             scrubSurfaces()
             markComposer()
-            window.requestAnimationFrame(() => { scrubSurfaces(); markComposer() })
+            /* 拖窗口时不存在“开侧栏那一帧的瞬时误判”，没必要等确认：
+               面板一超过列宽就立刻软化，否则会在拖拽过程中先重叠一段。 */
+            markRightbarCover(true)
+            window.requestAnimationFrame(() => { scrubSurfaces(); markComposer(); markRightbarCover(true) })
             window.clearTimeout(resizeTimer)
             /* 尺寸变化不再需要重新合成：图是固定参考尺寸，靠 CSS 等比缩放 */
             resizeTimer = window.setTimeout(() => { scrubSurfaces(); frostTopBars(); markComposer() }, 120)
@@ -996,6 +1045,7 @@ html[data-dsh-rb-cover] [class*="_centerCol"] {
             window.clearInterval(wallTimer)
             window.clearTimeout(tidyTimer)
             window.clearTimeout(coverTimer)
+            rbResizeObserver.disconnect()
             observer.disconnect()
             window.removeEventListener('focus', onFocus)
             document.removeEventListener('visibilitychange', onFocus)
