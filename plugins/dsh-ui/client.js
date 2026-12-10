@@ -184,9 +184,9 @@ html[data-dsh-wall] .xkl-textback {
 
 /* 7.3 输入框改用主题色 */
 [data-dsh-composer] {
-  background: var(--dsw-alias-bg-base, #f6f1e7) !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+  background: color-mix(in srgb, var(--dsw-alias-bg-base, #f6f1e7) 90%, transparent) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
+  backdrop-filter: blur(6px) !important;
   border-color: transparent !important;
   box-shadow: none !important;
 }
