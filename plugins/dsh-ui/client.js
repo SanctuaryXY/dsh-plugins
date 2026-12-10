@@ -348,17 +348,23 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
    但输入卡左右两侧的留白要保留壁纸。 */
 
 /* 1. 输入卡：实色底 + 细边线。
-   低透明度的背景会和下面内容透叠，所以这里用不透明色。 */
+   边线用伪元素画：不占布局，首页容器按宽度裁剪时也不会缺边。 */
 div[class*="_card"]:has([role="textbox"][class*="_input"]) {
   background: var(--dsw-alias-bg-base, #f8f3ea) !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
-  /* 保持 1px 不加粗。
-     之前缺边不是颜色问题：卡片是 content-box，加 1px 边框后总宽多出 2px，
-     新会话首页的容器把它裁掉了，所以只有那页缺边（会话内宽度约束不同，正常）。
-     border-box 让边框吃进原宽度，四边都能画出来。 */
   box-sizing: border-box !important;
+  border: none !important;
+  position: relative !important;
+}
+div[class*="_card"]:has([role="textbox"][class*="_input"])::after {
+  content: '' !important;
+  position: absolute !important;
+  inset: 0 !important;
   border: 1px solid rgba(60, 48, 32, 0.32) !important;
+  border-radius: inherit !important;
+  pointer-events: none !important;
+  z-index: 5 !important;
 }
 
 /* 2. 输入区本身透明，避免在卡片里出现第二条色带 */
@@ -367,32 +373,17 @@ div[class*="_card"]:has([role="textbox"][class*="_input"]) [class*="_input"] {
   background-image: none !important;
 }
 
-/* 3. token 栏：实心；向上补一条盖住它与输入卡之间的缝。
-   不要加向下的阴影——它会在右下方露出一个方块，
-   底部区域统一交给第 4 条的渐变处理。 */
-div[class*="_dock"],
-[data-composer-stat] {
+/* 3. token 栏：它自己只有 478px 宽（跟着内容走），左右是透明的。
+    这里把它拉满会话列宽度，并给自身铺实色 —— 用元素自身的 class，
+    不依赖任何标记，避免标记没打上时整块底消失。 */
+div[class*="_dock"] {
+  width: 100% !important;
+  box-sizing: border-box !important;
   background: var(--dsw-alias-bg-base, #f8f3ea) !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
-  box-shadow: 0 -28px 0 var(--dsw-alias-bg-base, #f8f3ea) !important;
-}
-
-/* 4. 输入区容器底部：只补最底下一小条（约 6px），填住 token 栏到窗口下沿的缝。
-   高度不能大——_root 的底部紧挨着 token 栏，超过 ~8px 就会把 token 栏盖住。
-   左右缩进 16px 抵消 _root 的内边距，避免右侧露出一小块色块。 */
-div[class*="_root"]:has([role="textbox"][class*="_input"]) {
-  position: relative;
-}
-div[class*="_root"]:has([role="textbox"][class*="_input"])::after {
-  content: '';
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 0;
-  height: 6px;
-  background: var(--dsw-alias-bg-base, #f8f3ea);
-  pointer-events: none;
+  /* 向下补一小段，盖住 root 底部 4px 内边距那条缝 */
+  box-shadow: 0 6px 0 var(--dsw-alias-bg-base, #f8f3ea) !important;
 }
 `
           document.head.appendChild(style)
@@ -538,25 +529,23 @@ div[class*="_root"]:has([role="textbox"][class*="_input"])::after {
             document.getElementById('dsh-wall-blur')?.remove()
           }
 
-          // 输入区：从真实的输入元素往上找一层作为容器，只染这一层，
-          // 避免命中横跨整列的大容器（那会把右侧空白也框起来）
+          // 输入区：DSH 自带 [data-composer-card]；往上找到带 "_root" 的那层
+          // （F12 里是 div.GRgSLq_root），标出来供 CSS 铺实色。
           const markComposer = () => {
-            if (!document.documentElement.hasAttribute('data-dsh-wall')) return
+            const card = document.querySelector('[data-composer-card]')
+            if (card === null) return
 
-            const anchor = document.querySelector('textarea, [contenteditable="true"]')
-            if (anchor === null) return
-
-            let node = anchor
-            for (let depth = 0; depth < 6 && node !== null; depth += 1) {
-              const rect = node.getBoundingClientRect()
-              if (rect.width > 240 && rect.height > 40) break
+            let node = card.parentElement
+            while (node !== null && node !== document.body) {
+              const cls = typeof node.className === 'string' ? node.className : ''
+              if (cls.includes('_root')) break
               node = node.parentElement
             }
 
-            if (node === null || node === document.body) return
-            if (node.hasAttribute('data-dsh-composer')) return
-
-            node.setAttribute('data-dsh-composer', '')
+            if (node !== null && node !== document.body &&
+                !node.hasAttribute('data-dsh-composer-root')) {
+              node.setAttribute('data-dsh-composer-root', '')
+            }
           }
 
           /* 场景 SVG 直接渲染成**一整张静态图**：纸面、飘叶、插画都在同一张里。
