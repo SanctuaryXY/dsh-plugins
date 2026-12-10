@@ -342,7 +342,59 @@ html[data-dsh-wall] [class*="_centerCol"] [class*="_root"] {
           const style = document.createElement('style')
           style.id = STYLE_ID
           style.dataset.plugin = 'dsh-clean-v28'
-          style.textContent = CSS
+          style.textContent = CSS + `
+/* ===== 输入区（小克壁纸主题适配） =====
+   目标：输入卡、token 栏、页面底部三者用同一层实色，之间不留缝；
+   但输入卡左右两侧的留白要保留壁纸。 */
+
+/* 1. 输入卡：实色底 + 细边线。
+   低透明度的背景会和下面内容透叠，所以这里用不透明色。 */
+div[class*="_card"]:has([role="textbox"][class*="_input"]) {
+  background: var(--dsw-alias-bg-base, #f8f3ea) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  /* 保持 1px 不加粗。
+     之前缺边不是颜色问题：卡片是 content-box，加 1px 边框后总宽多出 2px，
+     新会话首页的容器把它裁掉了，所以只有那页缺边（会话内宽度约束不同，正常）。
+     border-box 让边框吃进原宽度，四边都能画出来。 */
+  box-sizing: border-box !important;
+  border: 1px solid rgba(60, 48, 32, 0.32) !important;
+}
+
+/* 2. 输入区本身透明，避免在卡片里出现第二条色带 */
+div[class*="_card"]:has([role="textbox"][class*="_input"]) [class*="_input"] {
+  background: transparent !important;
+  background-image: none !important;
+}
+
+/* 3. token 栏：实心；向上补一条盖住它与输入卡之间的缝。
+   不要加向下的阴影——它会在右下方露出一个方块，
+   底部区域统一交给第 4 条的渐变处理。 */
+div[class*="_dock"],
+[data-composer-stat] {
+  background: var(--dsw-alias-bg-base, #f8f3ea) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: 0 -28px 0 var(--dsw-alias-bg-base, #f8f3ea) !important;
+}
+
+/* 4. 输入区容器底部：只补最底下一小条（约 6px），填住 token 栏到窗口下沿的缝。
+   高度不能大——_root 的底部紧挨着 token 栏，超过 ~8px 就会把 token 栏盖住。
+   左右缩进 16px 抵消 _root 的内边距，避免右侧露出一小块色块。 */
+div[class*="_root"]:has([role="textbox"][class*="_input"]) {
+  position: relative;
+}
+div[class*="_root"]:has([role="textbox"][class*="_input"])::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 6px;
+  background: var(--dsw-alias-bg-base, #f8f3ea);
+  pointer-events: none;
+}
+`
           document.head.appendChild(style)
 
           const ensureButton = () => {
